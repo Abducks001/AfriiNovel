@@ -34,6 +34,12 @@ enum ChapterStatus {
   ARCHIVED
 }
 
+enum ReviewStatus {
+  PUBLISHED
+  HIDDEN
+  REMOVED
+}
+
 enum NotificationType {
   NEW_REVIEW
   NEW_RATING
@@ -268,23 +274,24 @@ model ReadingHistory {
 }
 
 model Review {
-  id         String   @id @default(cuid())
-  user       User     @relation(fields: [userId], references: [id])
-  userId     String
-  novel      Novel    @relation(fields: [novelId], references: [id])
-  novelId    String
-  chapter    Chapter? @relation(fields: [chapterId], references: [id])
-  chapterId  String?
-  title      String?
-  comment    String
-  rating     Int?
-  status     String   @default("PUBLISHED")
-  createdAt  DateTime @default(now())
-  updatedAt  DateTime @updatedAt
-  reports    Report[] @relation("ReportedReview")
+  id               String       @id @default(cuid())
+  user             User         @relation(fields: [userId], references: [id])
+  userId           String
+  novel            Novel        @relation(fields: [novelId], references: [id])
+  novelId          String
+  chapter          Chapter?     @relation(fields: [chapterId], references: [id])
+  chapterId        String?
+  title            String?
+  comment          String
+  rating           Int?
+  status           ReviewStatus @default(PUBLISHED)
+  moderationReason String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+  reports          Report[]     @relation("ReportedReview")
 
   @@unique([userId, novelId], map: "uniq_review_user_novel")
-  @@index([novelId], map: "idx_review_novel")
+  @@index([novelId, status], map: "idx_review_novel_status")
 }
 
 model Rating {

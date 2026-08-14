@@ -1,9 +1,10 @@
 import type { NextConfig } from "next";
 
 const nextConfig: NextConfig = {
-  output: "export",
-  basePath: "/AfriiNovel",
-  assetPrefix: "/AfriiNovel/",
+  // Server mode decployment (Vercel / Render / Railway / Netlify).
+  // GitHub Pages (`output: "export"` + basePath/assetPrefix) was removed
+  // because it cannot run the API routes, server-side rendering, or the
+  // Prisma/PostgreSQL backend that this app depends on.
   images: {
     unoptimized: true,
   },

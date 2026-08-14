@@ -1,22 +1,45 @@
 # AfriiNovel
 
-AfriiNovel is a modern online novel publishing and reading platform scaffolded with Next.js App Router, TypeScript, Tailwind CSS, Prisma, and Supabase.
+AfriiNovel is a modern online novel publishing and reading platform built with Next.js App Router, TypeScript, Tailwind CSS, Prisma, and Supabase.
 
-## Foundation created
+It includes a complete **review & rating system**: 1–5 star ratings, written reviews, edit/delete-own, admin moderation (hide/remove/restore), rating distribution visualization, Zod validation, and anti-spam rate limiting.
 
-This project foundation includes:
+## Deployment (Render)
 
-- Root layout and theme provider using `next-themes`
-- Responsive global styling with Tailwind CSS
-- Premium landing page design and modern navigation
-- Role-aware dashboard layout system for `ADMIN`, `PUBLISHER`, and `READER`
-- Authentication route structure under `/auth`
-- API route placeholders with Zod validation under `/api`
-- Reusable UI components for buttons, cards, and theme toggle
-- Supabase client and server setup for real backend integration
-- Prisma schema for `User`, `Novel`, `Chapter`, and `Session`
-- Error, loading, and not-found page states
-- Environment variable template in `.env.example`
+This project runs a server-side Next.js backend (API routes + Prisma/PostgreSQL), so it **cannot be hosted on GitHub Pages**. The recommended host is **Render**, which provisions a managed PostgreSQL database and the Node web service in one click.
+
+### One-click deploy
+
+Click the button below (after this repo is pushed to GitHub):
+
+```
+https://render.com/deploy?repo=https://github.com/Abducks001/AfriNovel
+```
+
+Render reads `render.yaml` in the repo root, which will:
+
+1. Create a free managed PostgreSQL database (`afriinovel-db`).
+2. Create a free Next.js web service (`afriinovel-web`).
+3. Run `npm ci && npx prisma generate && npx prisma db push && npm run build` on deploy.
+4. Start with `npm run start`.
+
+### After deploy
+
+1. In the Render dashboard open the **web service → Environment** tab and set the Supabase variables used for storage/uploads:
+   - `NEXT_PUBLIC_SUPABASE_URL`
+   - `NEXT_PUBLIC_SUPABASE_ANON_KEY`
+   - `SUPABASE_URL`
+   - `SUPABASE_SERVICE_ROLE_KEY`
+   - (Optional) `CURRENT_USER_ID` / `CURRENT_USER_EMAIL` for a hard-coded dev auth override.
+2. Open the service URL to view the app. The database schema is pushed automatically by the build command.
+
+### Manual Render setup (alternative)
+
+1. Create a **PostgreSQL** service on Render.
+2. Create a **Web Service** from the GitHub repo:
+   - Build command: `npm ci && npx prisma generate && npx prisma db push && npm run build`
+   - Start command: `npm run start`
+   - Add `DATABASE_URL` from the database service plus the Supabase vars above.
 
 ## Development setup
 
@@ -29,11 +52,15 @@ This project foundation includes:
    ```bash
    npx prisma generate
    ```
-4. Start the development server:
+4. Apply database schema:
+   ```bash
+   npx prisma db push
+   ```
+5. Start the development server:
    ```bash
    npm run dev
    ```
-5. Open [http://localhost:3000](http://localhost:3000).
+6. Open [http://localhost:3000](http://localhost:3000).
 
 ## Project architecture
 

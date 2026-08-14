@@ -6,12 +6,12 @@ import {
   NovelStatus,
   ChapterStatus,
   PublicationStatus,
-  NotificationStatus,
   SubscriptionStatus,
   PaymentStatus,
   PurchaseStatus,
   PublisherApplicationStatus,
   ReportStatus,
+  ReviewStatus,
 } from "@prisma/client";
 
 export type AuthSession = {
@@ -708,12 +708,75 @@ export async function resolveReport(session: AuthSession, reportId: string, stat
 export async function listReviews(opts?: { page?: number; pageSize?: number }) {
   const page = opts?.page ?? 1;
   const pageSize = opts?.pageSize ?? 50;
-  return prisma.review.findMany({ take: pageSize, skip: (page - 1) * pageSize, include: { user: true, novel: true } });
+  const [reviews, total] = await Promise.all([
+    prisma.review.findMany({
+      take: pageSize,
+      skip: (page - 1) * pageSize,
+      include: { user: true, novel: true },
+      orderBy: { createdAt: 'desc' },
+    }),
+    prisma.review.count(),
+  ]);
+  return { reviews, total, page, pageSize };
 }
 
+/**
+ * Admin-only hard delete. Also removes the matching rating row and
+ * recalculates the novel's average rating so aggregates stay correct.
+ */
 export async function deleteReview(session: AuthSession, reviewId: string) {
   if (session.role !== UserRole.ADMIN) throw new AuthorizationError('Only admins can delete reviews');
-  return prisma.review.delete({ where: { id: reviewId } });
+
+  const review = await prisma.review.findUnique({ where: { id: reviewId } });
+  if (!review) throw new NotFoundError('Review not found');
+
+  await prisma.review.delete({ where: { id: reviewId } });
+  await prisma.rating.deleteMany({ where: { userId: review.userId, novelId: review.novelId } });
+  await recalcNovelRating(review.novelId);
+
+  return { id: reviewId, novelId: review.novelId };
+}
+
+/**
+ * Moderation: set a review's status to HIDDEN, REMOVED, or RESTORE (back to PUBLISHED).
+ * When a review is removed/hidden its rating is also removed from the average.
+ */
+export async function moderateReview(
+  session: AuthSession,
+  reviewId: string,
+  action: 'HIDE' | 'REMOVE' | 'RESTORE',
+  reason: string
+) {
+  if (session.role !== UserRole.ADMIN) throw new AuthorizationError('Only admins can moderate reviews');
+
+  const review = await prisma.review.findUnique({ where: { id: reviewId } });
+  if (!review) throw new NotFoundError('Review not found');
+
+  let nextStatus: ReviewStatus;
+  switch (action) {
+    case 'HIDE':
+      nextStatus = ReviewStatus.HIDDEN;
+      break;
+    case 'REMOVE':
+      nextStatus = ReviewStatus.REMOVED;
+      break;
+    case 'RESTORE':
+      nextStatus = ReviewStatus.PUBLISHED;
+      break;
+  }
+
+  const updated = await prisma.review.update({
+    where: { id: reviewId },
+    data: { status: nextStatus, moderationReason: reason || null, updatedAt: new Date() },
+  });
+
+  // If the review is no longer published, remove its rating from the aggregate.
+  if (nextStatus !== ReviewStatus.PUBLISHED) {
+    await prisma.rating.deleteMany({ where: { userId: review.userId, novelId: review.novelId } });
+  }
+  await recalcNovelRating(review.novelId);
+
+  return updated;
 }
 
 export async function getReaderProfile(userId: string) {
@@ -775,7 +838,7 @@ export async function createReview(userId: string, novelId: string, data: { titl
       title: data.title,
       comment: data.comment,
       rating: data.rating,
-      status: "PUBLISHED",
+      status: ReviewStatus.PUBLISHED,
     },
     update: {
       title: data.title,
@@ -792,7 +855,7 @@ export async function submitReview(session: AuthSession, novelId: string, data: 
   const novel = await prisma.novel.findUnique({ where: { id: novelId } });
   if (!novel || novel.status !== NovelStatus.PUBLISHED) throw new NotFoundError('Novel not found or not published');
 
-  // Upsert review
+  // Upsert review (a user has at most one review per novel via the unique constraint)
   const review = await prisma.review.upsert({
     where: { userId_novelId: { userId: session.userId, novelId } },
     create: {
@@ -801,7 +864,7 @@ export async function submitReview(session: AuthSession, novelId: string, data: 
       title: data.title,
       comment: data.comment,
       rating: data.rating,
-      status: 'PUBLISHED',
+      status: ReviewStatus.PUBLISHED,
     },
     update: {
       title: data.title,
@@ -811,7 +874,7 @@ export async function submitReview(session: AuthSession, novelId: string, data: 
     },
   });
 
-  // Upsert rating record
+  // Upsert rating record (one rating per user per novel)
   await prisma.rating.upsert({
     where: { userId_novelId: { userId: session.userId, novelId } },
     create: { userId: session.userId, novelId, value: data.rating },
@@ -822,6 +885,91 @@ export async function submitReview(session: AuthSession, novelId: string, data: 
   await recalcNovelRating(novelId);
 
   return review;
+}
+
+/**
+ * Rate a novel without writing a review.
+ */
+export async function rateNovelOnly(session: AuthSession, novelId: string, value: number) {
+  if (!session) throw new AuthorizationError('Unauthorized');
+
+  const novel = await prisma.novel.findUnique({ where: { id: novelId } });
+  if (!novel || novel.status !== NovelStatus.PUBLISHED) throw new NotFoundError('Novel not found or not published');
+
+  // Ensure a standalone rating does not create a review.
+  const rating = await prisma.rating.upsert({
+    where: { userId_novelId: { userId: session.userId, novelId } },
+    create: { userId: session.userId, novelId, value },
+    update: { value, updatedAt: new Date() },
+  });
+
+  await recalcNovelRating(novelId);
+  return rating;
+}
+
+/**
+ * Edit only the fields the caller sends. Ownership is enforced by the caller
+ * (API route) or by passing the correct session — a user may only edit their
+ * own review.
+ */
+export async function updateUserReview(
+  session: AuthSession,
+  reviewId: string,
+  data: Partial<{ title?: string; comment: string; rating: number }>
+) {
+  if (!session) throw new AuthorizationError('Unauthorized');
+
+  const review = await prisma.review.findUnique({ where: { id: reviewId } });
+  if (!review) throw new NotFoundError('Review not found');
+  if (review.userId !== session.userId) throw new AuthorizationError('You can only edit your own reviews');
+
+  const updated = await prisma.review.update({
+    where: { id: reviewId },
+    data: {
+      ...(data.title !== undefined ? { title: data.title || null } : {}),
+      ...(data.comment !== undefined ? { comment: data.comment } : {}),
+      ...(data.rating !== undefined ? { rating: data.rating } : {}),
+      updatedAt: new Date(),
+    },
+  });
+
+  // Keep the rating aggregate in sync in case the rating changed.
+  if (data.rating !== undefined) {
+    await prisma.rating.upsert({
+      where: { userId_novelId: { userId: session.userId, novelId: review.novelId } },
+      create: { userId: session.userId, novelId: review.novelId, value: data.rating },
+      update: { value: data.rating, updatedAt: new Date() },
+    });
+    await recalcNovelRating(review.novelId);
+  }
+
+  return updated;
+}
+
+export async function getReviewById(reviewId: string) {
+  const review = await prisma.review.findUnique({
+    where: { id: reviewId },
+    include: { user: true, novel: true },
+  });
+  if (!review) return null;
+  return review;
+}
+
+/** Returns the logged-in user's review for a novel (or null). */
+export async function getUserReviewForNovel(userId: string, novelId: string) {
+  return prisma.review.findUnique({
+    where: { userId_novelId: { userId, novelId } },
+    include: { user: true },
+  });
+}
+
+/**
+ * Returns a user's own rating for a novel (or null) so the UI can pre-fill stars.
+ */
+export async function getUserRatingForNovel(userId: string, novelId: string) {
+  return prisma.rating.findUnique({
+    where: { userId_novelId: { userId, novelId } },
+  });
 }
 
 export async function recalcNovelRating(novelId: string) {
@@ -837,24 +985,40 @@ export async function recalcNovelRating(novelId: string) {
 }
 
 export async function getNovelReviewStats(novelId: string) {
-  const totalReviews = await prisma.review.count({ where: { novelId, status: 'PUBLISHED' } });
-  const distribution: Record<string, number> = {};
-  for (let i = 1; i <= 5; i++) {
-    const c = await prisma.rating.count({ where: { novelId, value: i } });
-    distribution[i.toString()] = c;
+  const [totalReviews, ratingGroups, avg] = await Promise.all([
+    prisma.review.count({ where: { novelId, status: ReviewStatus.PUBLISHED } }),
+    prisma.rating.groupBy({
+      by: ['value'],
+      where: { novelId },
+      _count: { value: true },
+    }),
+    prisma.novel.findUnique({ where: { id: novelId }, select: { averageRating: true } }),
+  ]);
+
+  const distribution: Record<string, number> = { '1': 0, '2': 0, '3': 0, '4': 0, '5': 0 };
+  let totalRatings = 0;
+  for (const group of ratingGroups) {
+    distribution[group.value.toString()] = group._count.value;
+    totalRatings += group._count.value;
   }
-  const avg = await prisma.novel.findUnique({ where: { id: novelId }, select: { averageRating: true } });
-  return { totalReviews, distribution, averageRating: avg?.averageRating ?? 0 };
+
+  return { totalReviews, totalRatings, distribution, averageRating: avg?.averageRating ?? 0 };
 }
 
 export async function listReviewsForNovel(novelId: string, opts?: { page?: number; pageSize?: number }) {
   const page = opts?.page ?? 1;
   const pageSize = opts?.pageSize ?? 10;
   const [reviews, total] = await Promise.all([
-    prisma.review.findMany({ where: { novelId, status: 'PUBLISHED' }, include: { user: true }, orderBy: { createdAt: 'desc' }, skip: (page - 1) * pageSize, take: pageSize }),
-    prisma.review.count({ where: { novelId, status: 'PUBLISHED' } }),
+    prisma.review.findMany({
+      where: { novelId, status: ReviewStatus.PUBLISHED },
+      include: { user: true },
+      orderBy: { createdAt: 'desc' },
+      skip: (page - 1) * pageSize,
+      take: pageSize,
+    }),
+    prisma.review.count({ where: { novelId, status: ReviewStatus.PUBLISHED } }),
   ]);
-  return { reviews, total, page, pageSize } as PublicNovelList;
+  return { reviews, total, page, pageSize };
 }
 
 export async function deleteUserReview(session: AuthSession, reviewId: string) {
