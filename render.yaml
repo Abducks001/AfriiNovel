@@ -11,15 +11,16 @@
 # Render dashboard (Service → Environment) if your app uses uploads.
 
 services:
-  # ---------------------------------------------------------------
-  # Managed PostgreSQL database
-  # ---------------------------------------------------------------
-  - type: postgres
-    name: afriinovel-db
-    database: afriinovel
-    user: afriinovel
+  - type: web
+    name: afriinovel
+    runtime: node
     plan: free
-    ipAllowList: [] # allow only internal connections
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+
+databases:
+  - name: afriinovel-db
+    plan: free
 
   # ---------------------------------------------------------------
   # Next.js web service
