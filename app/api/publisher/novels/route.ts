@@ -3,6 +3,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { createNovel } from "@/lib/db";
 import { NovelSchema } from "@/lib/schemas";
 import { PublicationStatus } from "@prisma/client";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 export async function POST(req: Request) {
   const session = await getCurrentSession();
@@ -22,8 +23,8 @@ export async function POST(req: Request) {
       ageRating: parsed.ageRating ?? "ALL",
       coverImageUrl: null,
     });
-    return NextResponse.json({ id: novel.id });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? 'Invalid' }, { status: 400 });
+    return apiSuccess({ id: novel.id });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "publisher.createNovel" });
   }
 }

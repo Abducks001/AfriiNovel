@@ -4,6 +4,7 @@ import { rateNovelOnly, recalcNovelRating } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
 import { rateLimiter } from "@/lib/rateLimiter";
 import { ratingOnlyInputSchema } from "@/lib/schemas";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 /**
  * PUT /api/novels/:id/rating — rate a novel (1-5 stars) without writing a review.
@@ -34,10 +35,17 @@ export async function PUT(req: Request, ctx: any) {
   }
 
   try {
+    const novel = await (await import('@/lib/prisma')).prisma.novel.findUnique({ where: { id: params.id }, select: { authorId: true, title: true } });
     const rating = await rateNovelOnly(session, params.id, parsed.data.value);
-    return NextResponse.json({ ok: true, rating });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+
+    if (novel && novel.authorId !== session.userId) {
+      const { notifyReviewActivity } = await import('@/lib/db');
+      await notifyReviewActivity(novel.authorId, params.id, session.userId, novel.title);
+    }
+
+    return apiSuccess({ ok: true, rating });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "rating.update" });
   }
 }
 
@@ -64,8 +72,8 @@ export async function DELETE(req: Request, ctx: any) {
       await recalcNovelRating(params.id);
     }
 
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ ok: true });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "rating.delete" });
   }
 }

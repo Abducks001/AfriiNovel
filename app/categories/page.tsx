@@ -2,6 +2,9 @@ export const dynamic = "force-dynamic";
 import { getCategories, safeDbCall } from "@/lib/db";
 import Link from "next/link";
 import { SectionHeading } from "@/components/ui/section-heading";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Categories", description: "Explore AfriiNovel stories by genre, mood, and theme.", alternates: { canonical: "/categories" } };
 
 export default async function CategoriesPage() {
   const categories = await safeDbCall(() => getCategories(), []);

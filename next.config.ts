@@ -6,7 +6,9 @@ const nextConfig: NextConfig = {
   // because it cannot run the API routes, server-side rendering, or the
   // Prisma/PostgreSQL backend that this app depends on.
   images: {
-    unoptimized: true,
+    remotePatterns: [
+      { protocol: "https", hostname: new URL(process.env.NEXT_PUBLIC_SUPABASE_URL ?? process.env.SUPABASE_URL ?? "https://placeholder.supabase.co").hostname, pathname: "/storage/v1/object/public/**" },
+    ],
   },
 };
 

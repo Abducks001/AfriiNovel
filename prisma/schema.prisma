@@ -41,11 +41,25 @@ enum ReviewStatus {
 }
 
 enum NotificationType {
+  NEW_CHAPTER
+  NOVEL_APPROVED
+  NOVEL_REJECTED
+  PUBLISHER_APPROVED
+  PUBLISHER_REJECTED
+  REVIEW_ACTIVITY
+  SYSTEM_ANNOUNCEMENT
   NEW_REVIEW
   NEW_RATING
   NEW_PURCHASE
   NEW_MESSAGE
   PLATFORM_ALERT
+}
+
+enum NotificationChannel {
+  IN_APP
+  EMAIL
+  PUSH
+  SMS
 }
 
 enum NotificationStatus {
@@ -94,6 +108,11 @@ enum PurchaseStatus {
   REFUNDED
 }
 
+enum AnalyticsEventType {
+  NOVEL_VIEW
+  CHAPTER_VIEW
+}
+
 model User {
   id                String              @id @default(cuid())
   email             String              @unique
@@ -113,6 +132,7 @@ model User {
   ratings           Rating[]
   reviews           Review[]
   notifications     Notification[]
+  preferences       NotificationPreference?
   reports           Report[]            @relation("Reporter")
   reportsAgainst    Report[]            @relation("ReportedUser")
   followers         Follow[]            @relation("Followers")
@@ -181,7 +201,8 @@ model Novel {
   reports           Report[]         @relation("ReportedNovel")
   sampleApplications PublisherApplication[] @relation("SampleNovelApplication")
 
-  @@index([status, publishedAt], map: "idx_novel_status_published_at")
+  @@index([status, publicationStatus, publishedAt], map: "idx_novel_visibility_published_at")
+  @@index([authorId, createdAt], map: "idx_novel_author_created")
   @@index([title], map: "idx_novel_title")
   @@index([language], map: "idx_novel_language")
   @@index([averageRating], map: "idx_novel_avg_rating")
@@ -205,6 +226,7 @@ model Chapter {
   readingHistories ReadingHistory[] @relation("ChapterReadingHistories")
 
   @@unique([novelId, chapterNumber], map: "uniq_chapter_novel_number")
+  @@index([novelId, status, chapterNumber], map: "idx_chapter_novel_status_number")
   @@index([status, publishedAt], map: "idx_chapter_status_published_at")
 }
 
@@ -234,6 +256,7 @@ model NovelCategory {
   categoryId String
 
   @@id([novelId, categoryId])
+  @@index([categoryId, novelId], map: "idx_novel_category_category_novel")
 }
 
 model NovelTag {
@@ -271,6 +294,7 @@ model ReadingHistory {
   updatedAt  DateTime @updatedAt
 
   @@unique([userId, novelId], map: "uniq_reading_history_user_novel")
+  @@index([userId, lastReadAt], map: "idx_reading_history_user_last_read")
 }
 
 model Review {
@@ -309,18 +333,34 @@ model Rating {
 }
 
 model Notification {
-  id        String             @id @default(cuid())
-  user      User               @relation(fields: [userId], references: [id])
-  userId    String
-  novel     Novel?             @relation("NovelNotifications", fields: [novelId], references: [id])
-  novelId   String?
-  type      NotificationType
-  payload   Json
-  status    NotificationStatus @default(UNREAD)
-  createdAt DateTime           @default(now())
-  updatedAt DateTime           @updatedAt
+  id          String             @id @default(cuid())
+  user        User               @relation(fields: [userId], references: [id])
+  userId      String
+  novel       Novel?             @relation("NovelNotifications", fields: [novelId], references: [id])
+  novelId     String?
+  type        NotificationType
+  title       String?
+  body        String?
+  payload     Json
+  channels    Json?
+  status      NotificationStatus @default(UNREAD)
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @updatedAt
 
   @@index([userId, status], map: "idx_notification_user_status")
+  @@index([userId, type], map: "idx_notification_user_type")
+  @@index([userId, createdAt], map: "idx_notification_user_created")
+}
+
+model NotificationPreference {
+  id         String              @id @default(cuid())
+  user       User                @relation(fields: [userId], references: [id])
+  userId     String              @unique
+  channels   Json
+  createdAt  DateTime            @default(now())
+  updatedAt  DateTime            @updatedAt
+
+  @@index([userId], map: "idx_notification_pref_user")
 }
 
 model Report {
@@ -437,4 +477,17 @@ model Session {
   userId     String
   expiresAt  DateTime
   createdAt  DateTime @default(now())
+}
+
+model AnalyticsEvent {
+  id        String             @id @default(cuid())
+  type      AnalyticsEventType
+  userId    String?
+  novelId   String
+  chapterId String?
+  createdAt DateTime           @default(now())
+
+  @@index([type, createdAt], map: "idx_analytics_event_type_created")
+  @@index([novelId, type, createdAt], map: "idx_analytics_event_novel_type_created")
+  @@index([chapterId, type, createdAt], map: "idx_analytics_event_chapter_type_created")
 }

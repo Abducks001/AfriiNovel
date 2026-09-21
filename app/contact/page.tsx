@@ -1,4 +1,7 @@
 import { SectionHeading } from "@/components/ui/section-heading";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Contact", description: "Contact the AfriiNovel team for support or publishing questions.", alternates: { canonical: "/contact" } };
 
 export default function ContactPage() {
   return (

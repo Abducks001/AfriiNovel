@@ -3,6 +3,8 @@ import { getCurrentSession } from "@/lib/auth";
 import { supabaseAdmin, uploadToBucket, getPublicUrl } from "@/lib/supabaseAdmin";
 import sharp from "sharp";
 import { getUserPublisherProfile, updatePublisherProfile } from "@/lib/db";
+import { rateLimiter } from "@/lib/rateLimiter";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 export const runtime = "nodejs";
 
@@ -13,6 +15,7 @@ const MIN_DIM = 128;
 export async function POST(req: Request) {
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimiter.allow(`avatar:upload:${session.userId}`, 10, 60 * 60_000)) return NextResponse.json({ error: "Too many uploads" }, { status: 429 });
 
   try {
     const profile = await getUserPublisherProfile(session.userId);
@@ -41,10 +44,9 @@ export async function POST(req: Request) {
     // Persist to DB
     await updatePublisherProfile(session, { avatarUrl: publicUrl });
 
-    return NextResponse.json({ url: publicUrl, optimizedUrl });
-  } catch (err: any) {
-    console.error(err);
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ url: publicUrl, optimizedUrl });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "publisher.uploadAvatar" });
   }
 }
 
@@ -55,10 +57,10 @@ export async function DELETE(req: Request) {
     const body = await req.json();
     const path = body.path;
     if (!path) return NextResponse.json({ error: 'Missing path' }, { status: 400 });
+    if (typeof path !== "string" || !path.startsWith(`${session.userId}/`)) return NextResponse.json({ error: "Invalid file path" }, { status: 403 });
     await supabaseAdmin.storage.from('publisher-avatars').remove([path]);
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    console.error(err);
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ ok: true });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "publisher.deleteAvatar" });
   }
 }

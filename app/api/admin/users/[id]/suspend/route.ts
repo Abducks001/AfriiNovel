@@ -1,5 +1,6 @@
 import { NextResponse } from 'next/server';
 import { getCurrentSession } from '@/lib/auth';
+import { apiErrorResponse, apiSuccess } from '@/lib/api-errors';
 import { suspendUser, activateUser } from '@/lib/suspension';
 import { writeAudit } from '@/lib/audit';
 
@@ -17,8 +18,8 @@ export async function PATCH(req: Request, ctx: any) {
       await activateUser(params.id);
       await writeAudit(session.userId, 'activate_user', 'USER', params.id);
     }
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? 'Invalid' }, { status: 400 });
+    return apiSuccess({ ok: true });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: 'admin.suspendUser' });
   }
 }

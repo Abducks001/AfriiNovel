@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { isBookmarked, addBookmark, removeBookmark } from "@/lib/db";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 export async function POST(req: Request) {
   const session = await getCurrentSession();
@@ -11,12 +12,12 @@ export async function POST(req: Request) {
     const existing = await isBookmarked(session.userId, novelId);
     if (existing) {
       await removeBookmark(session.userId, novelId);
-      return NextResponse.json({ bookmarked: false });
+      return apiSuccess({ bookmarked: false });
     } else {
       await addBookmark(session.userId, novelId);
-      return NextResponse.json({ bookmarked: true });
+      return apiSuccess({ bookmarked: true });
     }
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? 'Invalid' }, { status: 400 });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "bookmark.toggle" });
   }
 }

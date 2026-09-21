@@ -1,4 +1,7 @@
 import { SectionHeading } from "@/components/ui/section-heading";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "About", description: "Learn about AfriiNovel, a modern home for serialized novels and long-form storytelling.", alternates: { canonical: "/about" } };
 
 export default function AboutPage() {
   return (

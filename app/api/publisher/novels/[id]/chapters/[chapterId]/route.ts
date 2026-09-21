@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { verifyPublisherOwnership, updateChapter } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 export async function PATCH(req: Request, ctx: any) {
   const params = ctx?.params instanceof Promise ? await ctx.params : ctx?.params;
@@ -10,6 +11,8 @@ export async function PATCH(req: Request, ctx: any) {
 
   try {
     await verifyPublisherOwnership(session, params.id);
+    const existing = await prisma.chapter.findUnique({ where: { id: params.chapterId }, select: { novelId: true } });
+    if (!existing || existing.novelId !== params.id) return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     const body = await req.json();
     const chapter = await updateChapter(session, params.chapterId, {
       title: body.title,
@@ -19,9 +22,9 @@ export async function PATCH(req: Request, ctx: any) {
       publishedAt: body.status === 'PUBLISHED' ? new Date() : undefined,
     });
 
-    return NextResponse.json({ id: chapter.id });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ id: chapter.id });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "publisher.updateChapter" });
   }
 }
 
@@ -32,9 +35,11 @@ export async function DELETE(req: Request, ctx: any) {
 
   try {
     await verifyPublisherOwnership(session, params.id);
+    const existing = await prisma.chapter.findUnique({ where: { id: params.chapterId }, select: { novelId: true } });
+    if (!existing || existing.novelId !== params.id) return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
     await prisma.chapter.delete({ where: { id: params.chapterId } });
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ ok: true });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "publisher.deleteChapter" });
   }
 }

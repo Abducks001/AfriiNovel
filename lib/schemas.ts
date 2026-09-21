@@ -1,20 +1,20 @@
 import { z } from "zod";
 
 export const NovelSchema = z.object({
-  title: z.string().min(3),
-  slug: z.string().min(3),
-  description: z.string().min(10).max(5000).optional(),
-  publisherId: z.string().optional(),
-  language: z.string().optional(),
-  ageRating: z.string().optional(),
+  title: z.string().trim().min(3).max(200),
+  slug: z.string().regex(/^[a-z0-9]+(?:-[a-z0-9]+)*$/).max(200),
+  description: z.string().trim().min(10).max(5000).optional(),
+  publisherId: z.string().min(1).optional(),
+  language: z.string().trim().max(50).optional(),
+  ageRating: z.string().trim().max(30).optional(),
 });
 
 export type NovelInput = z.infer<typeof NovelSchema>;
 
 export const ChapterSchema = z.object({
-  title: z.string().min(1),
+  title: z.string().trim().min(1).max(200),
   chapterNumber: z.number().int().positive(),
-  content: z.string().min(1),
+  content: z.string().min(1).max(1_000_000),
   status: z.enum(["DRAFT","PUBLISHED"]).optional(),
 });
 

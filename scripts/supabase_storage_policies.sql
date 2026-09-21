@@ -1,21 +1,24 @@
--- Supabase Storage Policies for 'novel-covers' and 'publisher-avatars' buckets
--- Run these in the Supabase SQL editor for your project.
+-- Run in the Supabase SQL editor. The application uses its server-only service
+-- role for storage mutations; browser clients must never upload or delete files.
+ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
 
--- Allow uploads by authenticated users only when server enforces ownership via Function
--- The recommended approach: keep buckets private and use a server-side service role to upload.
+DROP POLICY IF EXISTS "novel_covers_browser_writes" ON storage.objects;
+DROP POLICY IF EXISTS "publisher_avatars_browser_writes" ON storage.objects;
+DROP POLICY IF EXISTS "novel_covers_browser_reads" ON storage.objects;
+DROP POLICY IF EXISTS "publisher_avatars_browser_reads" ON storage.objects;
 
--- Example RLS policy to allow read for public objects in 'novel-covers' if you choose to make public
--- ALTER TABLE storage.objects ENABLE ROW LEVEL SECURITY;
+CREATE POLICY "novel_covers_browser_writes" ON storage.objects
+	FOR ALL TO anon, authenticated
+	USING (false) WITH CHECK (false);
 
--- Policy to allow read only for public files (metadata-based). Adjust as needed.
--- INSERT/DELETE should be restricted; do uploads/deletes from server using service role key.
+CREATE POLICY "publisher_avatars_browser_writes" ON storage.objects
+	FOR ALL TO anon, authenticated
+	USING (false) WITH CHECK (false);
 
--- Note: Supabase Storage policies operate on "storage.objects" and rely on metadata.
--- Recommended: set bucket to private and manage access via signed URLs and server-side checks.
+-- Public URL reads remain available for the two public media buckets. If the
+-- buckets are made private, replace these with signed-URL policies/routes.
+CREATE POLICY "novel_covers_browser_reads" ON storage.objects
+	FOR SELECT TO anon, authenticated USING (bucket_id = 'novel-covers');
 
--- For guidance, in SQL editor run: select * from storage.buckets;
-
--- Example policy to allow reads only to public objects (when metadata->>'public' = 'true')
--- CREATE POLICY "public_read" ON storage.objects FOR SELECT USING ((metadata->>'public') = 'true');
-
--- Strong recommendation: Do not expose service_role keys to clients.
+CREATE POLICY "publisher_avatars_browser_reads" ON storage.objects
+	FOR SELECT TO anon, authenticated USING (bucket_id = 'publisher-avatars');

@@ -5,6 +5,10 @@ import { useCallback, useEffect, useRef, useState } from "react";
 type Novel = { id: string; title: string; slug: string };
 type Chapter = { id: string; title: string; chapterNumber: number; content: string; createdAt: string };
 
+function escapeHtml(value: string) {
+  return value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] ?? character);
+}
+
 export default function ReaderClient({ novel, chapter, chapters, previous, next }: { novel: Novel; chapter: Chapter; chapters: Array<{ id: string; title: string; chapterNumber: number }>; previous: any; next: any; }) {
   const contentRef = useRef<HTMLDivElement | null>(null);
   const [fontSize, setFontSize] = useState<number>(() => Number(localStorage.getItem("reader:fontSize")) || 18);
@@ -31,6 +35,22 @@ export default function ReaderClient({ novel, chapter, chapters, previous, next 
     if (theme === "dark") document.documentElement.classList.add("reader-dark");
     else document.documentElement.classList.remove("reader-dark");
   }, [theme]);
+
+  useEffect(() => {
+    const payload = {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      credentials: "same-origin" as const,
+    };
+    void fetch("/api/analytics/event", {
+      ...payload,
+      body: JSON.stringify({ type: "NOVEL_VIEW", novelId: novel.id }),
+    });
+    void fetch("/api/analytics/event", {
+      ...payload,
+      body: JSON.stringify({ type: "CHAPTER_VIEW", novelId: novel.id, chapterId: chapter.id }),
+    });
+  }, [novel.id, chapter.id]);
 
   // Save scroll progress periodically
   const saveProgress = useCallback(async () => {
@@ -137,7 +157,7 @@ export default function ReaderClient({ novel, chapter, chapters, previous, next 
               <div className="text-sm text-slate-500">Chapter {chapter.chapterNumber}</div>
 
               <div ref={contentRef} className="mt-6 overflow-auto" style={{ height: '70vh', fontSize: `${fontSize}px`, lineHeight: lineHeight }}>
-                <div className="prose max-w-none" dangerouslySetInnerHTML={{ __html: chapter.content }} />
+                <div className="prose max-w-none whitespace-pre-wrap" dangerouslySetInnerHTML={{ __html: escapeHtml(chapter.content) }} />
               </div>
 
               <div className="mt-6 flex items-center justify-between">

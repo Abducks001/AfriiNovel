@@ -1,6 +1,9 @@
 import React from 'react';
 import { searchNovels } from '@/lib/db';
 import Link from 'next/link';
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Search", description: "Search AfriiNovel novels by title, author, publisher, category, and tag.", robots: { index: false, follow: true } };
 
 export const dynamic = 'force-dynamic';
 

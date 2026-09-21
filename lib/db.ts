@@ -1,6 +1,7 @@
 import { prisma } from "@/lib/prisma";
 import { Prisma } from "@prisma/client";
 import { AuthorizationError, NotFoundError } from "@/lib/errors";
+import { notificationService } from "@/lib/notifications";
 import {
   UserRole,
   NovelStatus,
@@ -23,13 +24,13 @@ export type AuthSession = {
 export async function safeDbCall<T>(fn: () => Promise<T>, fallback: T): Promise<T> {
   try {
     return await fn();
-  } catch (err: any) {
-    // If Prisma can't reach DB, log a concise message and return fallback to avoid crashing the server.
-    if (err?.message && err.message.includes("Can't reach database server")) {
-      console.error('Database unavailable, serving fallback data.');
+  } catch (err) {
+    const message = err instanceof Error ? err.message : "unknown";
+    if (message.includes("Can't reach database server") || message.includes("PrismaClientInitializationError")) {
+      console.error("[database-unavailable]", { operation: "safeDbCall" });
       return fallback;
     }
-    // For other errors, rethrow so they can be handled by callers.
+    console.error("[database-error]", { operation: "safeDbCall", name: err instanceof Error ? err.name : "unknown" });
     throw err;
   }
 }
@@ -63,29 +64,29 @@ export type PublicNovelList = {
   pageSize: number;
 };
 
+const publicNovelSelect = {
+  id: true, title: true, slug: true, description: true, coverImageUrl: true,
+  language: true, ageRating: true, status: true, publicationStatus: true,
+  views: true, averageRating: true, createdAt: true, publishedAt: true,
+  publisher: { select: { id: true, displayName: true } },
+  author: { select: { id: true, name: true, username: true } },
+  categories: { select: { categoryId: true, category: { select: { id: true, name: true, slug: true } } } },
+  tags: { select: { tagId: true, tag: { select: { id: true, name: true, slug: true } } } },
+} as const;
+
 export async function getPublishedNovels(limit = 12) {
   return prisma.novel.findMany({
     where: { status: NovelStatus.PUBLISHED, publicationStatus: PublicationStatus.PUBLIC },
-    include: {
-      publisher: true,
-      author: true,
-      categories: { include: { category: true } },
-      tags: { include: { tag: true } },
-    },
+    select: publicNovelSelect,
     orderBy: { publishedAt: "desc" },
-    take: limit,
+    take: Math.min(Math.max(limit, 1), 50),
   });
 }
 
 export async function getFeaturedNovels(limit = 6) {
   return prisma.novel.findMany({
     where: { status: NovelStatus.PUBLISHED, publicationStatus: PublicationStatus.PUBLIC },
-    include: {
-      publisher: true,
-      author: true,
-      categories: { include: { category: true } },
-      tags: { include: { tag: true } },
-    },
+    select: publicNovelSelect,
     orderBy: [{ averageRating: "desc" }, { views: "desc" }],
     take: limit,
   });
@@ -94,12 +95,7 @@ export async function getFeaturedNovels(limit = 6) {
 export async function getTrendingNovels(limit = 6) {
   return prisma.novel.findMany({
     where: { status: NovelStatus.PUBLISHED, publicationStatus: PublicationStatus.PUBLIC },
-    include: {
-      publisher: true,
-      author: true,
-      categories: { include: { category: true } },
-      tags: { include: { tag: true } },
-    },
+    select: publicNovelSelect,
     orderBy: { views: "desc" },
     take: limit,
   });
@@ -108,12 +104,7 @@ export async function getTrendingNovels(limit = 6) {
 export async function getRecentNovels(limit = 6) {
   return prisma.novel.findMany({
     where: { status: NovelStatus.PUBLISHED, publicationStatus: PublicationStatus.PUBLIC },
-    include: {
-      publisher: true,
-      author: true,
-      categories: { include: { category: true } },
-      tags: { include: { tag: true } },
-    },
+    select: publicNovelSelect,
     orderBy: { publishedAt: "desc" },
     take: limit,
   });
@@ -143,6 +134,21 @@ export async function getCategoryBySlug(slug: string) {
   return prisma.category.findUnique({ where: { slug } });
 }
 
+export async function getPublishedNovelsByCategory(categorySlug: string, page = 1, pageSize = 12) {
+  const safePage = Math.max(page, 1);
+  const safePageSize = Math.min(Math.max(pageSize, 1), 48);
+  const where: Prisma.NovelWhereInput = {
+    status: NovelStatus.PUBLISHED,
+    publicationStatus: PublicationStatus.PUBLIC,
+    categories: { some: { category: { slug: categorySlug } } },
+  };
+  const [total, novels] = await Promise.all([
+    prisma.novel.count({ where }),
+    prisma.novel.findMany({ where, select: publicNovelSelect, orderBy: { publishedAt: "desc" }, skip: (safePage - 1) * safePageSize, take: safePageSize }),
+  ]);
+  return { novels, total, page: safePage, pageSize: safePageSize };
+}
+
 export async function getPublicNovels(options?: {
   query?: string;
   categorySlug?: string;
@@ -151,7 +157,7 @@ export async function getPublicNovels(options?: {
   pageSize?: number;
 }) {
   const page = options?.page && options.page > 0 ? options.page : 1;
-  const pageSize = options?.pageSize ?? 12;
+  const pageSize = Math.min(Math.max(options?.pageSize ?? 12, 1), 48);
   const filters: any[] = [];
 
   if (options?.query) {
@@ -187,12 +193,7 @@ export async function getPublicNovels(options?: {
   const total = await prisma.novel.count({ where });
   const novels = await prisma.novel.findMany({
     where,
-    include: {
-      publisher: true,
-      author: true,
-      categories: { include: { category: true } },
-      tags: { include: { tag: true } },
-    },
+    select: publicNovelSelect,
     orderBy,
     skip: (page - 1) * pageSize,
     take: pageSize,
@@ -217,7 +218,7 @@ export async function getNovelBySlug(slug: string, session?: AuthSession) {
     throw new NotFoundError("Novel not found.");
   }
 
-  if (!isAuthorizedNovelAccess(session, novel.authorId, novel.status)) {
+  if (!isAuthorizedNovelAccess(session, novel.authorId, novel.status) || (!session && novel.publicationStatus !== PublicationStatus.PUBLIC)) {
     throw new AuthorizationError("Unauthorized access to novel.");
   }
 
@@ -241,13 +242,18 @@ export async function createNovel(
     throw new AuthorizationError("Only publishers and admins can create novels.");
   }
 
+  const publisherId = session.role === UserRole.ADMIN
+    ? data.publisherId
+    : (await prisma.publisherProfile.findUnique({ where: { userId: session.userId }, select: { id: true } }))?.id;
+  if (!publisherId) throw new AuthorizationError("Publisher profile not found.");
+
   return prisma.novel.create({
     data: {
       title: data.title,
       slug: data.slug,
       description: data.description,
       authorId: session.userId,
-      publisherId: data.publisherId,
+      publisherId,
       language: data.language,
       ageRating: data.ageRating,
       publicationStatus: data.publicationStatus,
@@ -447,6 +453,8 @@ export async function isBookmarked(userId: string, novelId: string) {
 }
 
 export async function addBookmark(userId: string, novelId: string) {
+  const novel = await prisma.novel.findFirst({ where: { id: novelId, status: NovelStatus.PUBLISHED, publicationStatus: PublicationStatus.PUBLIC }, select: { id: true } });
+  if (!novel) throw new NotFoundError("Novel not found.");
   return prisma.bookmark.create({ data: { userId, novelId } });
 }
 
@@ -592,8 +600,8 @@ export type SearchOpts = {
 };
 
 export async function searchNovels(opts: SearchOpts = {}) {
-  const page = opts.page ?? 1;
-  const pageSize = opts.pageSize ?? 20;
+  const page = Math.max(opts.page ?? 1, 1);
+  const pageSize = Math.min(Math.max(opts.pageSize ?? 20, 1), 100);
 
   const where: any = {
     status: NovelStatus.PUBLISHED,
@@ -677,11 +685,10 @@ export async function reviewPublisherApplication(session: AuthSession, applicati
     if (!existingProfile) {
       await prisma.publisherProfile.create({ data: { userId: app.userId, displayName: app.displayName, bio: app.bio ?? undefined, website: app.website ?? undefined, coverImageUrl: app.profileImageUrl ?? undefined } });
     }
-    // create notification
-    await prisma.notification.create({ data: { userId: app.userId, type: 'PLATFORM_ALERT', payload: { message: 'Your publisher application has been approved.' }, status: 'UNREAD' } as any });
+    await notificationService.create({ userId: app.userId, type: 'PUBLISHER_APPROVED', title: 'Application Approved', body: 'Your publisher application has been approved.', payload: { message: 'Your publisher application has been approved.', applicationId } });
   } else {
     // rejected -> notify
-    await prisma.notification.create({ data: { userId: app.userId, type: 'PLATFORM_ALERT', payload: { message: 'Your publisher application was rejected.', reason }, status: 'UNREAD' } as any });
+    await notificationService.create({ userId: app.userId, type: 'PUBLISHER_REJECTED', title: 'Application Rejected', body: reason ? `Your publisher application was rejected. Reason: ${reason}` : 'Your publisher application was rejected.', payload: { message: 'Your publisher application was rejected.', reason, applicationId } });
   }
 
   return updated;
@@ -809,6 +816,123 @@ export async function getNotificationsForUser(userId: string) {
   return prisma.notification.findMany({
     where: { userId },
     orderBy: { createdAt: "desc" },
+  });
+}
+
+export async function getUnreadNotificationCount(userId: string) {
+  return prisma.notification.count({
+    where: { userId, status: 'UNREAD' },
+  });
+}
+
+export async function getNotificationPreference(userId: string) {
+  const pref = await prisma.notificationPreference.findUnique({ where: { userId } });
+  if (pref) return pref;
+  return prisma.notificationPreference.create({
+    data: { userId, channels: { inApp: true, email: false, push: false, sms: false } },
+  });
+}
+
+export async function updateNotificationPreference(userId: string, channels: Record<string, boolean>) {
+  return prisma.notificationPreference.upsert({
+    where: { userId },
+    create: { userId, channels },
+    update: { channels },
+  });
+}
+
+export async function createNotification(data: {
+  userId: string;
+  type: any;
+  title?: string;
+  body?: string;
+  payload?: Record<string, any>;
+  novelId?: string;
+  channels?: string[];
+}) {
+  return notificationService.create({
+    ...data,
+    type: data.type,
+    title: data.title ?? data.type.replace(/_/g, ' '),
+    body: data.body ?? '',
+  });
+}
+
+export async function markNotificationAsRead(notificationId: string, userId: string) {
+  return prisma.notification.updateMany({
+    where: { id: notificationId, userId },
+    data: { status: 'READ', updatedAt: new Date() },
+  });
+}
+
+export async function markAllNotificationsAsRead(userId: string) {
+  return prisma.notification.updateMany({
+    where: { userId, status: 'UNREAD' },
+    data: { status: 'READ', updatedAt: new Date() },
+  });
+}
+
+export async function deleteNotification(notificationId: string, userId: string) {
+  return prisma.notification.deleteMany({
+    where: { id: notificationId, userId },
+  });
+}
+
+export async function broadcastNotification(data: {
+  type: any;
+  title: string;
+  body: string;
+  payload?: Record<string, any>;
+  targetRoles?: ('ADMIN' | 'PUBLISHER' | 'READER')[];
+  channels?: string[];
+}) {
+  return notificationService.broadcast(data);
+}
+
+// Convenience notification creators for common events
+export async function notifyNewChapter(userId: string, novelId: string, chapterTitle: string, novelTitle: string) {
+  return createNotification({
+    userId,
+    type: 'NEW_CHAPTER',
+    title: 'New Chapter Published',
+    body: `"${chapterTitle}" is now available in "${novelTitle}".`,
+    payload: { novelId, chapterTitle, novelTitle },
+    novelId,
+  });
+}
+
+export async function notifyNovelStatus(userId: string, novelId: string, novelTitle: string, status: 'NOVEL_APPROVED' | 'NOVEL_REJECTED', reason?: string) {
+  return createNotification({
+    userId,
+    type: status,
+    title: status === 'NOVEL_APPROVED' ? 'Novel Approved' : 'Novel Rejected',
+    body: status === 'NOVEL_APPROVED'
+      ? `Your novel "${novelTitle}" has been approved and is now live.`
+      : `Your novel "${novelTitle}" was rejected.${reason ? ` Reason: ${reason}` : ''}`,
+    payload: { novelId, novelTitle, reason },
+    novelId,
+  });
+}
+
+export async function notifyReviewActivity(userId: string, novelId: string, reviewerName: string, novelTitle: string, reviewTitle?: string) {
+  return createNotification({
+    userId,
+    type: 'REVIEW_ACTIVITY',
+    title: 'New Review Activity',
+    body: `${reviewerName} ${reviewTitle ? `reviewed "${reviewTitle}"` : `left a review`} on "${novelTitle}".`,
+    payload: { novelId, reviewerName, novelTitle, reviewTitle },
+    novelId,
+  });
+}
+
+export async function notifySystemAnnouncement(userId: string, title: string, body: string, payload?: Record<string, any>) {
+  return createNotification({
+    userId,
+    type: 'SYSTEM_ANNOUNCEMENT',
+    title,
+    body,
+    payload,
+    channels: ['IN_APP', 'EMAIL'],
   });
 }
 
@@ -949,7 +1073,7 @@ export async function updateUserReview(
 export async function getReviewById(reviewId: string) {
   const review = await prisma.review.findUnique({
     where: { id: reviewId },
-    include: { user: true, novel: true },
+    include: { user: { select: { id: true, name: true, username: true } }, novel: { select: { id: true, title: true, slug: true } } },
   });
   if (!review) return null;
   return review;

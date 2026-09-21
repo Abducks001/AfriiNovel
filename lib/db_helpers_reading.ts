@@ -10,7 +10,7 @@ export async function getChapterByNumber(novelSlug: string, chapterNumber: numbe
 
   if (!chapter) throw new NotFoundError("Chapter not found.");
 
-  if (chapter.status !== ChapterStatus.PUBLISHED || chapter.novel.status !== NovelStatus.PUBLISHED) {
+  if (chapter.status !== ChapterStatus.PUBLISHED || chapter.novel.status !== NovelStatus.PUBLISHED || chapter.novel.publicationStatus !== "PUBLIC") {
     throw new AuthorizationError("Chapter is not published.");
   }
 

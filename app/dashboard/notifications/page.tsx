@@ -1,12 +1,58 @@
+import { Suspense } from "react";
 import { getCurrentSession } from "@/lib/auth";
-import { getNotificationsForUser } from "@/lib/db";
-import { SectionHeading } from "@/components/ui/section-heading";
+import { getUnreadNotificationCount, getNotificationsForUser } from "@/lib/db";
+import { NotificationList } from "@/components/notifications/notification-list";
+import { NotificationFilters } from "@/components/notifications/notification-filters";
+import type { NotificationType } from "@prisma/client";
 
-export default async function DashboardNotificationsPage() {
+export const dynamic = "force-dynamic";
+
+const TYPE_FILTERS: Record<string, NotificationType[]> = {
+  chapter: ["NEW_CHAPTER"],
+  novel: ["NOVEL_APPROVED", "NOVEL_REJECTED"],
+  publisher: ["PUBLISHER_APPROVED", "PUBLISHER_REJECTED"],
+  review: ["REVIEW_ACTIVITY", "NEW_REVIEW"],
+  system: ["SYSTEM_ANNOUNCEMENT"],
+};
+
+export default async function DashboardNotificationsPage({
+  searchParams,
+}: {
+  searchParams: Promise<Record<string, string | string[] | undefined>>;
+}) {
   const session = await getCurrentSession();
-  if (!session) return <p className="text-sm text-slate-600 dark:text-slate-300">Sign in to see your notifications.</p>;
+  if (!session) {
+    return (
+      <section className="space-y-6">
+        <p className="text-sm uppercase tracking-[0.3em] text-slate-500 dark:text-slate-400">Notifications</p>
+        <p className="text-sm leading-6 text-slate-600 dark:text-slate-300">Sign in to view your notifications.</p>
+      </section>
+    );
+  }
 
-  const notifications = await getNotificationsForUser(session.userId);
+  const params = await searchParams;
+  const filter = (params.filter as string) ?? "all";
+  const status = filter === "unread" ? "UNREAD" : filter === "read" ? "READ" : undefined;
+  const allowedTypes = TYPE_FILTERS[filter];
+
+  const [unreadCount, notifications] = await Promise.all([
+    getUnreadNotificationCount(session.userId),
+    getNotificationsForUser(session.userId).then((rows) => {
+      let filtered = rows;
+      if (status) filtered = filtered.filter((row) => row.status === status);
+      if (allowedTypes) filtered = filtered.filter((row) => allowedTypes.includes(row.type));
+      return filtered.map((n) => ({
+        id: n.id,
+        type: n.type,
+        title: n.title,
+        body: n.body,
+        payload: n.payload,
+        status: n.status,
+        createdAt: n.createdAt,
+        novelId: n.novelId,
+      }));
+    }),
+  ]);
 
   return (
     <section className="space-y-8">
@@ -16,19 +62,16 @@ export default async function DashboardNotificationsPage() {
         <p className="max-w-2xl text-sm leading-6 text-slate-600 dark:text-slate-300">All of your account messages, review alerts, and reading updates.</p>
       </div>
 
-      {notifications.length === 0 ? (
-        <p className="rounded-[2rem] border border-slate-200/80 bg-white/90 p-6 text-sm text-slate-600 dark:border-slate-800/80 dark:bg-slate-950/90 dark:text-slate-300">No notifications yet.</p>
-      ) : (
-        <div className="space-y-4">
-          {notifications.map((notification) => (
-            <div key={notification.id} className="rounded-[2rem] border border-slate-200/80 bg-white/90 p-6 shadow-sm shadow-slate-900/5 dark:border-slate-800/80 dark:bg-slate-950/90">
-              <p className="text-sm font-semibold text-slate-950 dark:text-white">{notification.type.replace(/_/g, " ")}</p>
-              <p className="mt-2 text-sm text-slate-600 dark:text-slate-300">{JSON.stringify(notification.payload)}</p>
-              <p className="mt-3 text-xs uppercase tracking-[0.2em] text-slate-500 dark:text-slate-400">{new Date(notification.createdAt).toLocaleString()}</p>
-            </div>
-          ))}
-        </div>
-      )}
+      <NotificationFilters activeFilter={filter} />
+
+      <Suspense fallback={<div className="space-y-4">Loading notifications...</div>}>
+        <NotificationList
+          notifications={notifications}
+          unreadCount={unreadCount}
+          emptyTitle="No notifications yet"
+          emptyDescription="When you receive notifications, they will appear here."
+        />
+      </Suspense>
     </section>
   );
 }

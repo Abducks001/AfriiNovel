@@ -2,6 +2,9 @@ export const dynamic = "force-dynamic";
 import { getPublishedNovels, getCategories, getTags, safeDbCall } from "@/lib/db";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { NovelCard } from "@/components/ui/novel-card";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Novels", description: "Browse published novels and discover your next favorite story on AfriiNovel.", alternates: { canonical: "/novels" } };
 
 export default async function NovelsPage() {
   const novels = await safeDbCall(() => getPublishedNovels(), []);

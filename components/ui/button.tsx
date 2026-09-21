@@ -7,8 +7,8 @@ const buttonVariants = cva(
   {
     variants: {
       variant: {
-        default: "bg-foreground text-background hover:bg-slate-800",
-        secondary: "border border-slate-300 bg-white text-slate-900 hover:bg-slate-100 dark:border-slate-700 dark:bg-slate-950 dark:text-slate-100 dark:hover:bg-slate-900",
+        default: "bg-primary text-foreground hover:bg-hover",
+        secondary: "border border-slate-700 bg-card text-foreground hover:bg-slate-800",
       },
       size: {
         default: "h-11 px-6",

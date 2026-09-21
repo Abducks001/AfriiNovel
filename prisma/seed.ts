@@ -183,8 +183,11 @@ const main = async () => {
   await prisma.notification.create({
     data: {
       userId: publisherUser.id,
-      type: NotificationType.NEW_REVIEW,
-      payload: { novelId: novel.id, reviewTitle: "Spellbinding world-building" },
+      type: NotificationType.REVIEW_ACTIVITY,
+      title: 'New Review',
+      body: 'Dana Reader reviewed "Moonlit Kingdom".',
+      payload: { novelId: novel.id, reviewTitle: "Spellbinding world-building", reviewerName: "Dana Reader" },
+      novelId: novel.id,
       status: NotificationStatus.UNREAD,
     },
   });
@@ -203,6 +206,24 @@ const main = async () => {
       displayName: "Dana Publishing",
       website: "https://danareads.example.com",
       bio: "Aspiring publisher focused on fantasy and character-driven drama.",
+    },
+  });
+
+  await prisma.notificationPreference.create({
+    data: {
+      userId: publisherUser.id,
+      channels: { inApp: true, email: true, push: false, sms: false },
+    },
+  });
+
+  await prisma.notification.create({
+    data: {
+      userId: admin.id,
+      type: NotificationType.SYSTEM_ANNOUNCEMENT,
+      title: 'Welcome to AfriiNovel',
+      body: 'The platform is now live. Review pending publisher applications in the admin panel.',
+      payload: { action: 'welcome' },
+      channels: ['IN_APP', 'EMAIL'],
     },
   });
 

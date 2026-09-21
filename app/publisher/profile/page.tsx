@@ -2,10 +2,11 @@ import { getCurrentSession } from "@/lib/auth";
 import { getUserPublisherProfile } from "@/lib/db";
 import AvatarUpload from "@/components/publisher/AvatarUpload";
 import Link from "next/link";
+import { UserRole } from "@prisma/client";
 
 export default async function PublisherProfilePage() {
   const session = await getCurrentSession();
-  if (!session) return <p className="text-sm">Sign in to view profile.</p>;
+  if (!session || (session.role !== UserRole.PUBLISHER && session.role !== UserRole.ADMIN)) return <p className="text-sm">Access denied.</p>;
 
   const profile = await getUserPublisherProfile(session.userId);
   if (!profile) return (

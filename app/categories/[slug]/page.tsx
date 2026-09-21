@@ -1,22 +1,27 @@
 import { notFound } from "next/navigation";
-import { getCategories, getPublishedNovels } from "@/lib/db";
+import { getCategoryBySlug, getPublishedNovelsByCategory } from "@/lib/db";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { NovelCard } from "@/components/ui/novel-card";
+import type { Metadata } from "next";
+
+export async function generateMetadata({ params }: CategoryPageProps): Promise<Metadata> {
+  const category = await getCategoryBySlug(params.slug);
+  if (!category) return { title: "Category not found", robots: { index: false, follow: false } };
+  return { title: category.name, description: category.description ?? `Discover ${category.name} novels on AfriiNovel.`, alternates: { canonical: `/categories/${category.slug}` } };
+}
 
 interface CategoryPageProps {
   params: { slug: string };
 }
 
 export default async function CategoryDetailsPage({ params }: CategoryPageProps) {
-  const categories = await getCategories();
-  const category = categories.find((item) => item.slug === params.slug);
+  const category = await getCategoryBySlug(params.slug);
 
   if (!category) {
     return notFound();
   }
 
-  const novels = await getPublishedNovels();
-  const categoryNovels = novels.filter((novel) => novel.categories.some((item) => item.categoryId === category.id));
+  const { novels: categoryNovels } = await getPublishedNovelsByCategory(params.slug);
 
   return (
     <main className="container mx-auto px-6 py-10 sm:px-8 lg:px-12">

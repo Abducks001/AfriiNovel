@@ -3,6 +3,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { deleteUserReview, updateUserReview, getReviewById } from "@/lib/db";
 import { rateLimiter } from "@/lib/rateLimiter";
 import { updateReviewInputSchema } from "@/lib/schemas";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 /**
  * GET /api/reviews/:id — fetch a single review.
@@ -12,9 +13,10 @@ export async function GET(req: Request, ctx: any) {
   try {
     const review = await getReviewById(params.id);
     if (!review) return NextResponse.json({ error: "Review not found" }, { status: 404 });
-    return NextResponse.json({ review });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    if (review.status !== "PUBLISHED") return NextResponse.json({ error: "Review not found" }, { status: 404 });
+    return apiSuccess({ review });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "review.get" });
   }
 }
 
@@ -47,16 +49,9 @@ export async function PATCH(req: Request, ctx: any) {
 
   try {
     const review = await updateUserReview(session, params.id, parsed.data);
-    return NextResponse.json({ ok: true, review });
-  } catch (err: any) {
-    // Map known errors to proper status codes.
-    if ((err as any)?.name === "AuthorizationError") {
-      return NextResponse.json({ error: err.message }, { status: 403 });
-    }
-    if ((err as any)?.name === "NotFoundError") {
-      return NextResponse.json({ error: err.message }, { status: 404 });
-    }
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ ok: true, review });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "review.update" });
   }
 }
 
@@ -75,14 +70,8 @@ export async function DELETE(req: Request, ctx: any) {
 
   try {
     await deleteUserReview(session, params.id);
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    if ((err as any)?.name === "AuthorizationError") {
-      return NextResponse.json({ error: err.message }, { status: 403 });
-    }
-    if ((err as any)?.name === "NotFoundError") {
-      return NextResponse.json({ error: err.message }, { status: 404 });
-    }
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ ok: true });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "review.delete" });
   }
 }

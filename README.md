@@ -12,10 +12,6 @@ This project runs a server-side Next.js backend (API routes + Prisma/PostgreSQL)
 
 Click the button below (after this repo is pushed to GitHub):
 
-```
-https://render.com/deploy?repo=https://github.com/Abducks001/AfriNovel
-```
-
 Render reads `render.yaml` in the repo root, which will:
 
 1. Create a free managed PostgreSQL database (`afriinovel-db`).

@@ -7,9 +7,30 @@ import ReviewList from '@/components/review/ReviewList';
 import ReviewForm from '@/components/review/ReviewForm';
 import { listReviewsForNovel, getNovelReviewStats, getUserReviewForNovel } from '@/lib/db';
 import { getCurrentSession } from '@/lib/auth';
+import Link from "next/link";
+import type { Metadata } from "next";
+import Image from "next/image";
+import { absoluteUrl } from "@/lib/seo";
 
 interface NovelPageProps {
   params: { slug: string };
+}
+
+export async function generateMetadata({ params }: NovelPageProps): Promise<Metadata> {
+  try {
+    const novel = await getNovelBySlug(params.slug);
+    const description = novel.description.slice(0, 160);
+    const canonical = `/novels/${novel.slug}`;
+    return {
+      title: novel.title,
+      description,
+      alternates: { canonical },
+      openGraph: { type: "book", url: canonical, title: novel.title, description, images: novel.coverImageUrl ? [{ url: novel.coverImageUrl, alt: novel.title }] : undefined, authors: [novel.author.name ?? novel.author.username ?? "AfriiNovel author"] },
+      twitter: { card: novel.coverImageUrl ? "summary_large_image" : "summary", title: novel.title, description, images: novel.coverImageUrl ? [novel.coverImageUrl] : undefined },
+    };
+  } catch {
+    return { title: "Novel not found", robots: { index: false, follow: false } };
+  }
 }
 
 export default async function NovelDetailsPage({ params }: NovelPageProps) {
@@ -33,7 +54,7 @@ export default async function NovelDetailsPage({ params }: NovelPageProps) {
     <main className="container mx-auto px-6 py-10 sm:px-8 lg:px-12">
       <div className="grid gap-10 lg:grid-cols-[360px_1fr]">
         <section className="space-y-6 rounded-[2rem] border border-slate-200/80 bg-white/90 p-8 shadow-lg shadow-slate-900/5 dark:border-slate-800/80 dark:bg-slate-950/90">
-          <img src={novel.coverImageUrl ?? "/placeholder-cover.jpg"} alt={novel.title} className="h-96 w-full rounded-[1.75rem] object-cover" />
+          <Image src={novel.coverImageUrl ?? "/placeholder-cover.jpg"} alt={novel.title} width={720} height={960} priority className="h-96 w-full rounded-[1.75rem] object-cover" />
           <div className="space-y-4">
             <p className="text-sm uppercase tracking-[0.3em] text-slate-500 dark:text-slate-400">{novel.publisher.displayName}</p>
             <h1 className="text-4xl font-semibold text-slate-950 dark:text-white">{novel.title}</h1>
@@ -81,7 +102,7 @@ export default async function NovelDetailsPage({ params }: NovelPageProps) {
               <div className="mt-6 grid gap-3">
                 {chapters.map((chapter) => (
                   <div key={chapter.id} className="rounded-3xl border border-slate-200/80 bg-slate-50 px-4 py-4 dark:border-slate-800/80 dark:bg-slate-900/80">
-                    <p className="font-semibold text-slate-950 dark:text-white">Chapter {chapter.chapterNumber}: {chapter.title}</p>
+                    <Link href={`/novels/${novel.slug}/chapter-${chapter.chapterNumber}`} className="font-semibold text-slate-950 hover:underline dark:text-white">Chapter {chapter.chapterNumber}: {chapter.title}</Link>
                     <p className="mt-1 text-sm text-slate-600 dark:text-slate-300">{chapter.wordCount} words</p>
                   </div>
                 ))}
@@ -114,6 +135,12 @@ export default async function NovelDetailsPage({ params }: NovelPageProps) {
           </div>
         </section>
       </div>
+      <script type="application/ld+json" dangerouslySetInnerHTML={{ __html: JSON.stringify({
+        "@context": "https://schema.org", "@type": "Book", name: novel.title, description: novel.description,
+        url: absoluteUrl(`/novels/${novel.slug}`), image: novel.coverImageUrl ? [novel.coverImageUrl] : undefined,
+        author: { "@type": "Person", name: novel.author.name ?? novel.author.username ?? "AfriiNovel author" },
+        aggregateRating: novel.averageRating > 0 ? { "@type": "AggregateRating", ratingValue: novel.averageRating, bestRating: 5, ratingCount: stats.totalRatings } : undefined,
+      }) }} />
     </main>
   );
 }

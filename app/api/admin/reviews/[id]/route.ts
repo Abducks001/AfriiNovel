@@ -3,6 +3,7 @@ import { getCurrentSession } from "@/lib/auth";
 import { deleteReview, moderateReview } from "@/lib/db";
 import { writeAudit } from "@/lib/audit";
 import { moderationActionSchema } from "@/lib/schemas";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 /**
  * DELETE /api/admin/reviews/:id — hard-delete a review (admin only).
@@ -19,12 +20,9 @@ export async function DELETE(req: Request, ctx: any) {
     await writeAudit(session.userId, "delete_review", "REVIEW", params.id, {
       novelId: (result as any)?.novelId ?? null,
     });
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    if (err?.name === "NotFoundError") {
-      return NextResponse.json({ error: err.message }, { status: 404 });
-    }
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ ok: true });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "admin.review.delete" });
   }
 }
 
@@ -60,11 +58,8 @@ export async function PATCH(req: Request, ctx: any) {
       novelId: review.novelId,
       reason,
     });
-    return NextResponse.json({ ok: true, review });
-  } catch (err: any) {
-    if (err?.name === "NotFoundError") {
-      return NextResponse.json({ error: err.message }, { status: 404 });
-    }
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ ok: true, review });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "admin.review.moderate" });
   }
 }

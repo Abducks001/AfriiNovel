@@ -3,6 +3,8 @@ import { getCurrentSession } from "@/lib/auth";
 import { verifyPublisherOwnership, updateNovel } from "@/lib/db";
 import { supabaseAdmin, uploadToBucket, getPublicUrl } from "@/lib/supabaseAdmin";
 import sharp from "sharp";
+import { rateLimiter } from "@/lib/rateLimiter";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 export const runtime = "nodejs";
 
@@ -15,6 +17,7 @@ export async function POST(req: Request, ctx: any) {
   const params = ctx?.params instanceof Promise ? await ctx.params : ctx?.params;
   const session = await getCurrentSession();
   if (!session) return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+  if (!rateLimiter.allow(`cover:upload:${session.userId}`, 10, 60 * 60_000)) return NextResponse.json({ error: "Too many uploads" }, { status: 429 });
 
   try {
     await verifyPublisherOwnership(session, params.id);
@@ -44,10 +47,9 @@ export async function POST(req: Request, ctx: any) {
     // Generate an optimized webp version URL via Supabase edge (query params may be supported)
     const optimizedUrl = `${publicUrl}?auto=format&format=webp&w=1200`;
 
-    return NextResponse.json({ url: publicUrl, optimizedUrl });
-  } catch (err: any) {
-    console.error(err);
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ url: publicUrl, optimizedUrl });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "publisher.uploadCover" });
   }
 }
 
@@ -60,10 +62,10 @@ export async function DELETE(req: Request, ctx: any) {
     const body = await req.json();
     const path = body.path;
     if (!path) return NextResponse.json({ error: 'Missing path' }, { status: 400 });
+    if (typeof path !== "string" || !path.startsWith(`${params.id}/`)) return NextResponse.json({ error: "Invalid file path" }, { status: 403 });
     await supabaseAdmin.storage.from('novel-covers').remove([path]);
-    return NextResponse.json({ ok: true });
-  } catch (err: any) {
-    console.error(err);
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ ok: true });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "publisher.deleteCover" });
   }
 }

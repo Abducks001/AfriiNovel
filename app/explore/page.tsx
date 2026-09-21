@@ -4,6 +4,9 @@ import { getCategories, getPublicNovels, safeDbCall } from "@/lib/db";
 import { NovelCard } from "@/components/ui/novel-card";
 import { SectionHeading } from "@/components/ui/section-heading";
 import { EmptyState } from "@/components/ui/empty-state";
+import type { Metadata } from "next";
+
+export const metadata: Metadata = { title: "Explore", description: "Explore public AfriiNovel releases by category, popularity, and rating.", alternates: { canonical: "/explore" } };
 
 const sortLabels: Record<string, string> = {
   recent: "Newest",

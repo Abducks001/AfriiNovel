@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getCurrentSession } from "@/lib/auth";
 import { verifyPublisherOwnership, updateChapter, createChapter } from "@/lib/db";
 import { prisma } from "@/lib/prisma";
+import { apiErrorResponse, apiSuccess } from "@/lib/api-errors";
 
 export async function POST(req: Request, ctx: any) {
   const params = ctx?.params instanceof Promise ? await ctx.params : ctx?.params;
@@ -13,13 +14,15 @@ export async function POST(req: Request, ctx: any) {
     const body = await req.json();
 
     if (body.chapterId) {
+      const existing = await prisma.chapter.findUnique({ where: { id: String(body.chapterId) }, select: { novelId: true } });
+      if (!existing || existing.novelId !== params.id) return NextResponse.json({ error: "Chapter not found" }, { status: 404 });
       const chapter = await updateChapter(session, body.chapterId, {
         title: body.title,
         content: body.content,
         wordCount: body.content ? body.content.split(/\s+/).length : undefined,
         status: body.status,
       });
-      return NextResponse.json({ id: chapter.id, savedAt: chapter.updatedAt });
+      return apiSuccess({ id: chapter.id, savedAt: chapter.updatedAt });
     }
 
     // Create a draft chapter if no chapterId provided. Use next chapter number.
@@ -33,8 +36,8 @@ export async function POST(req: Request, ctx: any) {
       status: body.status ?? 'DRAFT',
     });
 
-    return NextResponse.json({ id: chapter.id, createdAt: chapter.createdAt });
-  } catch (err: any) {
-    return NextResponse.json({ error: err?.message ?? "Invalid" }, { status: 400 });
+    return apiSuccess({ id: chapter.id, createdAt: chapter.createdAt });
+  } catch (err) {
+    return apiErrorResponse(err, { operation: "publisher.autosaveChapter" });
   }
 }

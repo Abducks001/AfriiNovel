@@ -1,7 +1,21 @@
 import Link from "next/link";
-import type { Novel } from "@prisma/client";
+import Image from "next/image";
 
-const statusLabel = (status: Novel["status"]) => {
+type NovelCardData = {
+  id: string;
+  title: string;
+  slug: string;
+  description: string;
+  coverImageUrl: string | null;
+  status: "DRAFT" | "PENDING_REVIEW" | "PUBLISHED" | "REJECTED" | "ARCHIVED";
+  publicationStatus: "PUBLIC" | "UNLISTED" | "PRIVATE";
+  views: number;
+  authorName: string;
+  publisherName: string;
+  categoryName?: string;
+};
+
+const statusLabel = (status: NovelCardData["status"]) => {
   switch (status) {
     case "DRAFT":
       return "Draft";
@@ -18,12 +32,12 @@ const statusLabel = (status: Novel["status"]) => {
   }
 };
 
-export function NovelCard({ novel }: { novel: Novel & { authorName: string; publisherName: string; categoryName?: string } }) {
+export function NovelCard({ novel }: { novel: NovelCardData }) {
   return (
     <Link href={`/novels/${novel.slug}`} className="group block overflow-hidden rounded-[2rem] border border-slate-200/80 bg-white/90 shadow-sm shadow-slate-900/5 transition hover:-translate-y-1 hover:shadow-lg dark:border-slate-800/80 dark:bg-slate-950/90 dark:shadow-slate-950/20">
       <div className="relative h-72 w-full bg-slate-200 dark:bg-slate-800">
         <div className="absolute inset-0 bg-[radial-gradient(circle_at_top,_rgba(255,255,255,0.16),_transparent_40%)]" />
-        <img src={novel.coverImageUrl ?? "/placeholder-cover.jpg"} alt={novel.title} className="h-full w-full object-cover" />
+        <Image src={novel.coverImageUrl ?? "/placeholder-cover.jpg"} alt={novel.title} fill sizes="(max-width: 768px) 100vw, (max-width: 1280px) 50vw, 33vw" className="object-cover" />
       </div>
       <div className="space-y-3 p-5">
         <div className="flex items-center justify-between gap-3 text-xs uppercase tracking-[0.3em] text-slate-500 dark:text-slate-400">
