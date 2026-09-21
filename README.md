@@ -16,7 +16,7 @@ Render reads `render.yaml` in the repo root, which will:
 
 1. Create a free managed PostgreSQL database (`afriinovel-db`).
 2. Create a free Next.js web service (`afriinovel-web`).
-3. Run `npm ci && npx prisma generate && npx prisma db push && npm run build` on deploy.
+3. Run `npm ci && npx prisma generate && npm run build`, then synchronize the database with `npx prisma db push` immediately before the service starts.
 4. Start with `npm run start`.
 
 ### After deploy
@@ -33,7 +33,8 @@ Render reads `render.yaml` in the repo root, which will:
 
 1. Create a **PostgreSQL** service on Render.
 2. Create a **Web Service** from the GitHub repo:
-   - Build command: `npm ci && npx prisma generate && npx prisma db push && npm run build`
+   - Build command: `npm ci && npx prisma generate && npm run build`
+   - Pre-deploy command: `npx prisma db push`
    - Start command: `npm run start`
    - Add `DATABASE_URL` from the database service plus the Supabase vars above.
 

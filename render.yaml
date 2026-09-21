@@ -6,7 +6,8 @@ services:
     runtime: node
     plan: free
 
-    buildCommand: npm ci && npx prisma generate && npx prisma db push && npm run build
+    buildCommand: npm ci && npx prisma generate && npm run build
+    preDeployCommand: npx prisma db push
     startCommand: npm run start
 
     healthCheckPath: /
@@ -44,7 +45,6 @@ services:
 
       - key: CURRENT_USER_EMAIL
         sync: false
-
 
 databases:
   - name: afriinovel-db
